@@ -4,6 +4,8 @@ from fastapi import APIRouter, Depends, Query
 
 from modulo_carro.media_gastos import calcular_media_carro, formatar_resultado
 from modulo_carro.apoio import executar, obter_conexao
+from modulo_carro.carro import buscar_carro
+from seguranca import usuario_atual
 
 router = APIRouter(prefix="/carros/{carro_id}/media", tags=["Média de gastos"])
 
@@ -15,10 +17,12 @@ def media_do_carro(
     ano: Optional[int] = Query(None, ge=2000, le=2100),
     janela_meses: int = Query(12, ge=1, le=60),
     conn=Depends(obter_conexao),
+    usuario_id: int = Depends(usuario_atual),
 ):
     """Média mensal de gastos. `texto` já vem pronto para a tela (primeira linha: 'Fiat Argo')."""
 
     def acao():
+        buscar_carro(conn, carro_id, usuario_id)  # confere o dono antes de calcular
         r = calcular_media_carro(conn, carro_id, mes, ano, janela_meses)
         return {
             "carro": r["carro"],
