@@ -35,9 +35,9 @@ def apagar_arquivo_foto(caminho, pasta_fotos=None):
         arquivo.unlink()
 
 
-def salvar_foto(conn, carro_id, conteudo, nome_arquivo, pasta_fotos=None):
+def salvar_foto(conn, usuario_id, carro_id, conteudo, nome_arquivo, pasta_fotos=None):
     """Grava a foto do carro (bytes) e guarda o caminho no cadastro. Retorna o caminho salvo."""
-    carro = buscar_carro(conn, carro_id)  # garante que o carro existe
+    carro = buscar_carro(conn, carro_id, usuario_id)  # garante que o carro existe e é do usuário
     extensao = Path(tratar_caminho(nome_arquivo)).suffix.lower()
     if extensao not in EXTENSOES_PERMITIDAS:
         raise ValueError("Formato de foto não aceito. Use JPG, PNG ou WEBP.")
@@ -55,6 +55,6 @@ def salvar_foto(conn, carro_id, conteudo, nome_arquivo, pasta_fotos=None):
     if antiga and Path(antiga).resolve() != destino.resolve():
         apagar_arquivo_foto(antiga, pasta)  # troca de formato (ex.: jpg -> png)
 
-    conn.execute("UPDATE carros SET foto = ? WHERE id = ?", (str(destino), carro_id))
+    conn.execute("UPDATE carros SET foto = ? WHERE id = ? AND usuario_id = ?", (str(destino), carro_id, usuario_id))
     conn.commit()
     return str(destino)
