@@ -1,6 +1,6 @@
 from fastapi import HTTPException
 
-from .banco import conectar
+from bancodados import conectar
 from .utils import NaoEncontrado
 
 
