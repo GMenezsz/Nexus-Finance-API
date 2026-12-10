@@ -2,8 +2,8 @@ from .carro import buscar_carro
 from .utils import NaoEncontrado, tratar_texto, para_decimal, para_data_iso
 
 
-def registrar_gasto(conn, carro_id, categoria, valor, data=None, descricao=""):
-    buscar_carro(conn, carro_id)
+def registrar_gasto(conn, usuario_id, carro_id, categoria, valor, data=None, descricao=""):
+    buscar_carro(conn, carro_id, usuario_id)
     categoria = tratar_texto(categoria)
     if not categoria:
         raise ValueError("Categoria é obrigatória.")
@@ -15,14 +15,16 @@ def registrar_gasto(conn, carro_id, categoria, valor, data=None, descricao=""):
     return cursor.lastrowid
 
 
-def listar_gastos(conn, carro_id):
+def listar_gastos(conn, usuario_id, carro_id):
+    buscar_carro(conn, carro_id, usuario_id)
     linhas = conn.execute(
         "SELECT * FROM gastos_manutencao WHERE carro_id = ? ORDER BY data, id", (carro_id,)
     ).fetchall()
     return [dict(linha) for linha in linhas]
 
 
-def buscar_gasto(conn, carro_id, gasto_id):
+def buscar_gasto(conn, usuario_id, carro_id, gasto_id):
+    buscar_carro(conn, carro_id, usuario_id)
     linha = conn.execute(
         "SELECT * FROM gastos_manutencao WHERE id = ? AND carro_id = ?", (gasto_id, carro_id)
     ).fetchone()
@@ -31,9 +33,9 @@ def buscar_gasto(conn, carro_id, gasto_id):
     return dict(linha)
 
 
-def atualizar_gasto(conn, carro_id, gasto_id, categoria=None, valor=None, data=None, descricao=None):
+def atualizar_gasto(conn, usuario_id, carro_id, gasto_id, categoria=None, valor=None, data=None, descricao=None):
     """Só altera o que for enviado (None = mantém o valor atual)."""
-    atual = buscar_gasto(conn, carro_id, gasto_id)
+    atual = buscar_gasto(conn, usuario_id, carro_id, gasto_id)
     nova_categoria = tratar_texto(categoria) if categoria is not None else atual["categoria"]
     if not nova_categoria:
         raise ValueError("Categoria é obrigatória.")
@@ -45,10 +47,10 @@ def atualizar_gasto(conn, carro_id, gasto_id, categoria=None, valor=None, data=N
         (nova_categoria, novo_valor, nova_data, nova_descricao, gasto_id, carro_id),
     )
     conn.commit()
-    return buscar_gasto(conn, carro_id, gasto_id)
+    return buscar_gasto(conn, usuario_id, carro_id, gasto_id)
 
 
-def excluir_gasto(conn, carro_id, gasto_id):
-    buscar_gasto(conn, carro_id, gasto_id)
+def excluir_gasto(conn, usuario_id, carro_id, gasto_id):
+    buscar_gasto(conn, usuario_id, carro_id, gasto_id)
     conn.execute("DELETE FROM gastos_manutencao WHERE id = ? AND carro_id = ?", (gasto_id, carro_id))
     conn.commit()
