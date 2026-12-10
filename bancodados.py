@@ -1,5 +1,15 @@
 import sqlite3
+from pathlib import Path
 
+# Banco único do projeto: app financeiro + módulo de carros.
+# Mesmo caminho que o app já usava, então os dados existentes continuam valendo.
+CAMINHO_PADRAO = "banco.db"
+
+_bancos_prontos = set()  # caminhos cujas tabelas já foram criadas neste processo
+
+# ---------------------------------------------------------------------------
+# Tabelas do app financeiro
+# ---------------------------------------------------------------------------
 transacoes = """
     CREATE TABLE IF NOT EXISTS transacoes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -45,32 +55,100 @@ categorias_personalizadas = """
     UNIQUE (usuario_id, tipo, nome)
 )"""
 
-def criar_banco():
-    conn = sqlite3.connect("banco.db")
+# ---------------------------------------------------------------------------
+# Tabelas do módulo de carros (valores em TEXT para preservar o Decimal exato)
+# ---------------------------------------------------------------------------
+carros = """
+    CREATE TABLE IF NOT EXISTS carros (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nome TEXT NOT NULL DEFAULT '',
+        marca TEXT NOT NULL,
+        modelo TEXT NOT NULL,
+        foto TEXT NOT NULL DEFAULT '',
+        data_cadastro TEXT NOT NULL
+    )"""
+
+gastos_manutencao = """
+    CREATE TABLE IF NOT EXISTS gastos_manutencao (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        carro_id INTEGER NOT NULL REFERENCES carros(id) ON DELETE CASCADE,
+        categoria TEXT NOT NULL,
+        descricao TEXT NOT NULL DEFAULT '',
+        valor TEXT NOT NULL,
+        data TEXT NOT NULL
+    )"""
+
+custos_fixos = """
+    CREATE TABLE IF NOT EXISTS custos_fixos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        carro_id INTEGER NOT NULL REFERENCES carros(id) ON DELETE CASCADE,
+        tipo TEXT NOT NULL,
+        ano INTEGER NOT NULL,
+        valor_anual TEXT NOT NULL,
+        UNIQUE (carro_id, tipo, ano)
+    )"""
+
+# usuarios primeiro, porque as outras tabelas do app apontam para ela
+TABELAS = [
+    usuario, metas, transacoes, categorias_personalizadas,
+    carros, gastos_manutencao, custos_fixos,
+]
+
+
+# ---------------------------------------------------------------------------
+# Conexão e criação do banco
+# ---------------------------------------------------------------------------
+def conectar(caminho_db=None, row=True):
+    """Abre o banco único (cria arquivo e tabelas na primeira vez).
+
+    row=True  -> linhas acessíveis por nome (usado pelo módulo de carros).
+    row=False -> linhas como tuplas (usado pelas funções do app financeiro).
+    Uma conexão por uso; check_same_thread=False porque o FastAPI pode trocar de thread.
+    Quem abre a conexão deve fechá-la.
+    """
+    caminho = Path(caminho_db) if caminho_db else Path(CAMINHO_PADRAO)
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(caminho), check_same_thread=False)
+    if row:
+        conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")  # sem isso o ON DELETE CASCADE não funciona
+    chave = str(caminho.resolve())
+    if chave not in _bancos_prontos:
+        criar_tabelas(conn)
+        _bancos_prontos.add(chave)
+    return conn
+
+
+def criar_tabelas(conn):
+    """Cria todas as tabelas (app + carros) e aplica ajustes de bancos antigos. Pode rodar várias vezes."""
     cursor = conn.cursor()
-    cursor.execute(usuario)
-    cursor.execute(metas)
-    cursor.execute(transacoes)
-    cursor.execute(categorias_personalizadas)
+    for sql in TABELAS:
+        cursor.execute(sql)
     conn.commit()
 
+    # Bancos criados antes dessas colunas existirem
+    for alteracao in (
+        "ALTER TABLE metas ADD COLUMN parcelas_concluidas TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE metas ADD COLUMN anos INTEGER NOT NULL DEFAULT 1",
+    ):
+        try:
+            cursor.execute(alteracao)
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass  # coluna já existe
 
-    try:
-        cursor.execute("ALTER TABLE metas ADD COLUMN parcelas_concluidas TEXT NOT NULL DEFAULT ''")
-        conn.commit()
-    except sqlite3.OperationalError:
-        pass
 
-    try:
-        cursor.execute("ALTER TABLE metas ADD COLUMN anos INTEGER NOT NULL DEFAULT 1")
-        conn.commit()
-    except sqlite3.OperationalError:
-        pass
-
+def criar_banco(caminho_db=None):
+    conn = conectar(caminho_db, row=False)
+    criar_tabelas(conn)
     conn.close()
 
+
+# ---------------------------------------------------------------------------
+# Funções do app financeiro
+# ---------------------------------------------------------------------------
 def verificar_usuario(usuario):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute("SELECT nome, senha, foto, sobrenome FROM usuarios WHERE usuario = ?", (usuario,))
     resultado = cursor.fetchone()
@@ -78,7 +156,7 @@ def verificar_usuario(usuario):
     return resultado
 
 def buscar_id_por_usuario(usuario: str):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute("SELECT id FROM usuarios WHERE usuario = ?", (usuario,))
     resultado = cursor.fetchone()
@@ -86,7 +164,7 @@ def buscar_id_por_usuario(usuario: str):
     return resultado[0] if resultado else None
 
 def atualizar_foto_usuario(usuario_id, foto_base64):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute(
         "UPDATE usuarios SET foto = ? WHERE id = ?", 
@@ -96,7 +174,7 @@ def atualizar_foto_usuario(usuario_id, foto_base64):
     conn.close()
 
 def buscar_senha_por_usuario(usuario: str):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute("SELECT id, senha FROM usuarios WHERE usuario = ?", (usuario,))
     resultado = cursor.fetchone()
@@ -104,7 +182,7 @@ def buscar_senha_por_usuario(usuario: str):
     return resultado
 
 def inserir_usuario(nome, sobrenome, usuario, senha):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute("INSERT INTO usuarios (nome, sobrenome, usuario, senha) VALUES (?, ?, ?, ?)", (nome, sobrenome, usuario, senha))
     conn.commit()
@@ -113,7 +191,7 @@ def inserir_usuario(nome, sobrenome, usuario, senha):
     return usuario_id
 
 def inserir_transacao(usuario_id, tipo, categoria, valor, data, status):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute(
         "INSERT INTO transacoes (usuario_id, tipo, categoria, valor, data, status) VALUES (?, ?, ?, ?, ?, ?)", 
@@ -123,7 +201,7 @@ def inserir_transacao(usuario_id, tipo, categoria, valor, data, status):
     conn.close()
 
 def atualizar_transacao(id, tipo, categoria, valor, data, status):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute(
         "UPDATE transacoes SET tipo = ?, categoria = ?, valor = ?, data = ?, status = ? WHERE id = ?", 
@@ -133,7 +211,7 @@ def atualizar_transacao(id, tipo, categoria, valor, data, status):
     conn.close()
 
 def deletar_transacao(id):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute("DELETE FROM transacoes WHERE id = ?", (id,))
     conn.commit()
@@ -145,7 +223,7 @@ def efetivar_transacoes_pendentes(usuario_id):
     e cuja data já chegou (data <= hoje) passa automaticamente a 'pago',
     entrando no saldo/receitas/despesas normalmente a partir de agora.
     """
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute(
         "UPDATE transacoes SET status = 'pago' "
@@ -158,7 +236,7 @@ def efetivar_transacoes_pendentes(usuario_id):
 def listar_transacoes(usuario_id):
     efetivar_transacoes_pendentes(usuario_id)
 
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM transacoes WHERE usuario_id = ?", (usuario_id,))
     dados = cursor.fetchall()
@@ -166,7 +244,7 @@ def listar_transacoes(usuario_id):
     return dados
 
 def atualizar_usuario(id, nome, sobrenome):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute(
         "UPDATE usuarios SET nome = ?, sobrenome = ? WHERE id = ?", 
@@ -176,7 +254,7 @@ def atualizar_usuario(id, nome, sobrenome):
     conn.close()
 
 def atualizar_senha(id, nova_senha):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute(
         "UPDATE usuarios SET senha = ? WHERE id = ?", 
@@ -186,14 +264,14 @@ def atualizar_senha(id, nova_senha):
     conn.close()
 
 def excluir_conta(usuario_id):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute("DELETE FROM usuarios WHERE id = ?", (usuario_id,))
     conn.commit()
     conn.close()
 
 def deletar_meta(usuario_id, titulo):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute("DELETE FROM metas WHERE usuario_id = ? AND titulo = ?", (usuario_id, titulo))
     conn.commit()
@@ -201,7 +279,7 @@ def deletar_meta(usuario_id, titulo):
 
 
 def listar_metas(usuario_id):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM metas WHERE usuario_id = ?", (usuario_id,))
     dados = cursor.fetchall()
@@ -209,7 +287,7 @@ def listar_metas(usuario_id):
     return dados
 
 def inserir_meta(usuario_id, titulo, meta, anos):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute(
         "INSERT INTO metas (usuario_id, titulo, salario_liquido, meta, anos) VALUES (?, ?, 0, ?, ?)",
@@ -219,7 +297,7 @@ def inserir_meta(usuario_id, titulo, meta, anos):
     conn.close()
 
 def atualizar_meta(usuario_id, titulo_antigo, titulo_novo, meta, anos):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute(
         "UPDATE metas SET titulo = ?, meta = ?, anos = ?, parcelas_concluidas = '' WHERE usuario_id = ? AND titulo = ?",
@@ -246,7 +324,7 @@ def alternar_parcela_meta(usuario_id, titulo, indice):
     return indices, marcada
 
 def buscar_anos_meta(usuario_id, titulo):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute(
         "SELECT anos FROM metas WHERE usuario_id = ? AND titulo = ?",
@@ -257,7 +335,7 @@ def buscar_anos_meta(usuario_id, titulo):
     return resultado[0] if resultado else None
 
 def buscar_parcelas_meta(usuario_id, titulo):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute(
         "SELECT parcelas_concluidas FROM metas WHERE usuario_id = ? AND titulo = ?",
@@ -268,7 +346,7 @@ def buscar_parcelas_meta(usuario_id, titulo):
     return resultado[0] if resultado else ""
 
 def atualizar_parcelas_meta(usuario_id, titulo, parcelas_concluidas):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute(
         "UPDATE metas SET parcelas_concluidas = ? WHERE usuario_id = ? AND titulo = ?",
@@ -278,7 +356,7 @@ def atualizar_parcelas_meta(usuario_id, titulo, parcelas_concluidas):
     conn.close()
 
 def inserir_categoria_personalizada(usuario_id, tipo, nome):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     try:
         cursor.execute(
@@ -291,7 +369,7 @@ def inserir_categoria_personalizada(usuario_id, tipo, nome):
     conn.close()
 
 def listar_categorias_personalizadas(usuario_id, tipo=None):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     if tipo:
         cursor.execute(
@@ -308,7 +386,7 @@ def listar_categorias_personalizadas(usuario_id, tipo=None):
     return dados
 
 def reiniciar_dados_usuario(usuario_id):
-    conn = sqlite3.connect("banco.db")
+    conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute("DELETE FROM transacoes WHERE usuario_id = ?", (usuario_id,))
     cursor.execute("DELETE FROM metas WHERE usuario_id = ?", (usuario_id,))
