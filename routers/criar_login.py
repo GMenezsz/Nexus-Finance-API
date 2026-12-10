@@ -5,6 +5,7 @@ from bancodados import verificar_usuario, inserir_usuario, atualizar_usuario, ex
 from autenticacoes import autenticar_nome, autenticar_sobrenome, autenticar_usuario, autenticar_senha
 
 from criptografia import criar_hash, verificar_senha
+from seguranca import criar_token
 
 router = APIRouter(tags=["Usuários"])
 
@@ -59,7 +60,8 @@ def cadastrar_usuario(dados: UsuarioSchema):
 
 @router.post("/login")
 def fazer_login(dados: LoginSchema):
-    usuario_existente = verificar_usuario(dados.usuario.strip())
+    usuario_login = dados.usuario.strip().lower()  # o cadastro grava em minúsculas
+    usuario_existente = verificar_usuario(usuario_login)
     
     if not usuario_existente or not verificar_senha(dados.senha, usuario_existente[1]):
         raise HTTPException(status_code=400, detail="Usuário ou senha inválidos.")
@@ -70,7 +72,7 @@ def fazer_login(dados: LoginSchema):
     nome_completo = f"{nome} {sobrenome}".strip()
     
     return {
-        "access_token": dados.usuario.strip(),
+        "access_token": criar_token(buscar_id_por_usuario(usuario_login)),
         "token_type": "bearer",
         "nome": nome_completo,
         "foto": foto,
