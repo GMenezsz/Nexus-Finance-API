@@ -61,6 +61,7 @@ categorias_personalizadas = """
 carros = """
     CREATE TABLE IF NOT EXISTS carros (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
         nome TEXT NOT NULL DEFAULT '',
         marca TEXT NOT NULL,
         modelo TEXT NOT NULL,
@@ -130,12 +131,17 @@ def criar_tabelas(conn):
     for alteracao in (
         "ALTER TABLE metas ADD COLUMN parcelas_concluidas TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE metas ADD COLUMN anos INTEGER NOT NULL DEFAULT 1",
+        # Carros antigos ficam sem dono (NULL) até serem atribuídos a alguém
+        "ALTER TABLE carros ADD COLUMN usuario_id INTEGER REFERENCES usuarios(id) ON DELETE CASCADE",
     ):
         try:
             cursor.execute(alteracao)
             conn.commit()
         except sqlite3.OperationalError:
             pass  # coluna já existe
+
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_carros_usuario ON carros (usuario_id)")
+    conn.commit()
 
 
 def criar_banco(caminho_db=None):
@@ -200,22 +206,28 @@ def inserir_transacao(usuario_id, tipo, categoria, valor, data, status):
     conn.commit()
     conn.close()
 
-def atualizar_transacao(id, tipo, categoria, valor, data, status):
+def atualizar_transacao(id, usuario_id, tipo, categoria, valor, data, status):
+    """Só altera se a transação for do usuário. Retorna quantas linhas mudaram (0 = não é dele / não existe)."""
     conn = conectar(row=False)
     cursor = conn.cursor()
     cursor.execute(
-        "UPDATE transacoes SET tipo = ?, categoria = ?, valor = ?, data = ?, status = ? WHERE id = ?", 
-        (tipo, categoria, valor, data, status, id)
+        "UPDATE transacoes SET tipo = ?, categoria = ?, valor = ?, data = ?, status = ? WHERE id = ? AND usuario_id = ?",
+        (tipo, categoria, valor, data, status, id, usuario_id)
     )
+    alteradas = cursor.rowcount
     conn.commit()
     conn.close()
+    return alteradas
 
-def deletar_transacao(id):
+def deletar_transacao(id, usuario_id):
+    """Só apaga se a transação for do usuário. Retorna quantas linhas foram apagadas."""
     conn = conectar(row=False)
     cursor = conn.cursor()
-    cursor.execute("DELETE FROM transacoes WHERE id = ?", (id,))
+    cursor.execute("DELETE FROM transacoes WHERE id = ? AND usuario_id = ?", (id, usuario_id))
+    apagadas = cursor.rowcount
     conn.commit()
     conn.close()
+    return apagadas
 
 def efetivar_transacoes_pendentes(usuario_id):
     """
