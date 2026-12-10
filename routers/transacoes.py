@@ -160,7 +160,9 @@ def atualizar_transacao_endpoint(dados: AtualizarTransacaoSchema):
     if not autenticar_categoria(dados.tipo, categoria_formatada):
         raise HTTPException(status_code=400, detail="Categoria inválida.")
 
-    atualizar_transacao(dados.transacao_id, dados.tipo, categoria_formatada, dados.valor, dados.data, dados.status)
+    alteradas = atualizar_transacao(dados.transacao_id, usuario_id, dados.tipo, categoria_formatada, dados.valor, dados.data, dados.status)
+    if not alteradas:
+        raise HTTPException(status_code=404, detail="Transação não encontrada.")
 
     return {
         "transacao_id": dados.transacao_id, 
@@ -177,5 +179,6 @@ def deletar_transacao_endpoint(dados: DeletarTransacaoSchema):
     if not usuario_id:
         raise HTTPException(status_code=400, detail="Usuário não encontrado.")
     
-    deletar_transacao(dados.transacao_id)
+    if not deletar_transacao(dados.transacao_id, usuario_id):
+        raise HTTPException(status_code=404, detail="Transação não encontrada.")
     return {"transacao_id": dados.transacao_id, "mensagem": "Transação excluída com sucesso."}
