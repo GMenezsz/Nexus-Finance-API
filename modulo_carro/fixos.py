@@ -6,10 +6,10 @@ from .utils import NaoEncontrado, tratar_texto, para_decimal
 TIPOS_ACEITOS = ("Ipva", "Seguro")
 
 
-def definir_custo_fixo(conn, carro_id, tipo, valor_anual, ano=None):
+def definir_custo_fixo(conn, usuario_id, carro_id, tipo, valor_anual, ano=None):
     """Guarda o valor ANUAL de IPVA ou Seguro. A divisão por 12 é feita no cálculo da média.
     Chamar de novo para o mesmo carro/tipo/ano atualiza o valor."""
-    buscar_carro(conn, carro_id)
+    buscar_carro(conn, carro_id, usuario_id)
     tipo = tratar_texto(tipo)
     if tipo not in TIPOS_ACEITOS:
         raise ValueError("Tipo deve ser IPVA ou Seguro.")
@@ -24,8 +24,8 @@ def definir_custo_fixo(conn, carro_id, tipo, valor_anual, ano=None):
     return {"tipo": tipo, "ano": ano, "valor_anual": valor}
 
 
-def listar_custos_fixos(conn, carro_id):
-    buscar_carro(conn, carro_id)
+def listar_custos_fixos(conn, usuario_id, carro_id):
+    buscar_carro(conn, carro_id, usuario_id)
     linhas = conn.execute(
         "SELECT tipo, ano, valor_anual FROM custos_fixos WHERE carro_id = ? ORDER BY ano DESC, tipo",
         (carro_id,),
@@ -33,8 +33,8 @@ def listar_custos_fixos(conn, carro_id):
     return [dict(linha) for linha in linhas]
 
 
-def excluir_custo_fixo(conn, carro_id, tipo, ano):
-    buscar_carro(conn, carro_id)
+def excluir_custo_fixo(conn, usuario_id, carro_id, tipo, ano):
+    buscar_carro(conn, carro_id, usuario_id)
     cursor = conn.execute(
         "DELETE FROM custos_fixos WHERE carro_id = ? AND tipo = ? AND ano = ?",
         (carro_id, tratar_texto(tipo), int(ano)),
