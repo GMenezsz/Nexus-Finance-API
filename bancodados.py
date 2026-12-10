@@ -156,7 +156,7 @@ def criar_banco(caminho_db=None):
 def verificar_usuario(usuario):
     conn = conectar(row=False)
     cursor = conn.cursor()
-    cursor.execute("SELECT nome, senha, foto, sobrenome FROM usuarios WHERE usuario = ?", (usuario,))
+    cursor.execute("SELECT nome, senha, foto, sobrenome FROM usuarios WHERE LOWER(usuario) = LOWER(?)", (usuario,))
     resultado = cursor.fetchone()
     conn.close()
     return resultado
@@ -164,7 +164,7 @@ def verificar_usuario(usuario):
 def buscar_id_por_usuario(usuario: str):
     conn = conectar(row=False)
     cursor = conn.cursor()
-    cursor.execute("SELECT id FROM usuarios WHERE usuario = ?", (usuario,))
+    cursor.execute("SELECT id FROM usuarios WHERE LOWER(usuario) = LOWER(?)", (usuario,))
     resultado = cursor.fetchone()
     conn.close()
     return resultado[0] if resultado else None
@@ -182,7 +182,7 @@ def atualizar_foto_usuario(usuario_id, foto_base64):
 def buscar_senha_por_usuario(usuario: str):
     conn = conectar(row=False)
     cursor = conn.cursor()
-    cursor.execute("SELECT id, senha FROM usuarios WHERE usuario = ?", (usuario,))
+    cursor.execute("SELECT id, senha FROM usuarios WHERE LOWER(usuario) = LOWER(?)", (usuario,))
     resultado = cursor.fetchone()
     conn.close()
     return resultado
