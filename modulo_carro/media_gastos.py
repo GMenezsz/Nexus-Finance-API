@@ -4,7 +4,6 @@ from decimal import Decimal
 from .carro import buscar_carro
 from .utils import CENTAVOS, formatar_brl
 from .fixos import buscar_custo_fixo_anual
-from .gastos import listar_gastos
 
 ZERO = Decimal("0.00")
 
@@ -20,6 +19,9 @@ def calcular_media_carro(conn, carro_id, mes_filtro=None, ano_filtro=None, janel
       e divide pelo número de meses considerados. Se o carro tem menos histórico que a janela,
       divide só pelos meses que ele realmente tem (mínimo 1), para não diluir a média.
     - IPVA e seguro são mensais: valor anual / 12.
+
+    A rota já confere o dono do carro antes de chamar esta função.
+    Os gastos são lidos direto do banco, para não depender da assinatura de listar_gastos.
     """
     carro = buscar_carro(conn, carro_id)
     hoje = date.today()
@@ -28,19 +30,22 @@ def calcular_media_carro(conn, carro_id, mes_filtro=None, ano_filtro=None, janel
     fim = _indice_mes(ano, mes)
     inicio = fim - janela_meses + 1
 
-    gastos = listar_gastos(conn, carro_id)
-    primeira_data = min([g["data"] for g in gastos] + [carro["data_cadastro"]])
+    # cada gasto: (categoria, valor, data)
+    gastos = conn.execute(
+        "SELECT categoria, valor, data FROM gastos_manutencao WHERE carro_id = ?", (carro_id,)
+    ).fetchall()
+    primeira_data = min([g[2] for g in gastos] + [carro["data_cadastro"]])
     primeiro = _indice_mes(int(primeira_data[:4]), int(primeira_data[5:7]))
     meses_considerados = max(1, min(janela_meses, fim - primeiro + 1))
 
     total_manutencao = ZERO
     por_categoria = {}
-    for g in gastos:
-        indice = _indice_mes(int(g["data"][:4]), int(g["data"][5:7]))
+    for categoria, valor_texto, data in gastos:
+        indice = _indice_mes(int(data[:4]), int(data[5:7]))
         if inicio <= indice <= fim:
-            valor = Decimal(g["valor"])
+            valor = Decimal(valor_texto)
             total_manutencao += valor
-            por_categoria[g["categoria"]] = por_categoria.get(g["categoria"], ZERO) + valor
+            por_categoria[categoria] = por_categoria.get(categoria, ZERO) + valor
 
     media_manutencao = (total_manutencao / meses_considerados).quantize(CENTAVOS)
 
