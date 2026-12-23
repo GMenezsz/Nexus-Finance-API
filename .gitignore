@@ -1,0 +1,14 @@
+# Byte-compiled / cache do Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Ambientes virtuais e segredos
+.env
+.env.*
+venv/
+.venv/
+
+# VS Code
+.vscode/*
+!.vscode/settings.json
